@@ -10,6 +10,7 @@ import {
   createJob,
   resumeJob,
   findJobItemByUrl,
+  markItemChecked,
   getJob,
   getJobItems,
   getJobUrls,
@@ -65,6 +66,7 @@ app.get("/api/jobs/:id/screenshot", async (req, res) => {
     res.status(400).json({ error: "Screenshots are only for grouped matches, not unknown or failed URLs." });
     return;
   }
+  markItemChecked(req.params.id, item.requestedUrl || url, true);
   try {
     const file = await captureScreenshot(item.finalUrl || item.requestedUrl);
     res.setHeader("Cache-Control", "public, max-age=86400");
@@ -90,6 +92,17 @@ app.get("/api/jobs/:id", (req, res) => {
     return;
   }
   res.json(job);
+});
+
+app.post("/api/jobs/:id/check", (req, res) => {
+  const url = String(req.body?.url || req.query.url || "");
+  const checked = req.body?.checked !== false;
+  const item = markItemChecked(req.params.id, url, checked);
+  if (!item) {
+    res.status(404).json({ error: "URL not found in this scan" });
+    return;
+  }
+  res.json(item);
 });
 
 app.post("/api/jobs/:id/clear-failed", async (req, res) => {

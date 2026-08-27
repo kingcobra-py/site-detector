@@ -45,6 +45,12 @@ function closeScreenshot() {
 
 async function openScreenshot(jobId, url, button) {
   if (!shotModal || !jobId || !url) return;
+  setRowChecked(url, true);
+  fetch(`/api/jobs/${jobId}/check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ url, checked: true }),
+  }).catch(() => {});
   const previous = button?.textContent;
   if (button) {
     button.disabled = true;
@@ -77,6 +83,23 @@ async function openScreenshot(jobId, url, button) {
       button.disabled = false;
       button.textContent = previous || "Screenshot";
     }
+  }
+}
+
+function setRowChecked(url, checked) {
+  resultEl.querySelectorAll(".hit").forEach((row) => {
+    const box = row.querySelector("[data-check]");
+    if (!box || box.dataset.check !== url) return;
+    box.checked = checked;
+    row.classList.toggle("checked", checked);
+    const label = row.querySelector(".review-label");
+    if (label) label.textContent = checked ? "Checked" : "Not checked";
+  });
+  if (Array.isArray(resultEl._items)) {
+    resultEl._items = resultEl._items.map((item) => {
+      const match = item.requestedUrl === url || item.finalUrl === url;
+      return match ? { ...item, checked } : item;
+    });
   }
 }
 
@@ -226,10 +249,18 @@ function renderJob(job, page) {
       const title = escapeHtml(item.title || item.hostname || "Untitled page");
       const url = escapeHtml(item.finalUrl || item.requestedUrl);
       const shotUrl = escapeHtml(item.requestedUrl || item.finalUrl);
+      const checked = Boolean(item.checked);
       const shot = allowShot
         ? `<button type="button" class="shot" data-shot="${shotUrl}">Screenshot</button>`
         : "";
-      return `<li class="hit">
+      const review = allowShot
+        ? `<label class="review">
+            <input type="checkbox" data-check="${shotUrl}" ${checked ? "checked" : ""} />
+            <span class="review-label">${checked ? "Checked" : "Not checked"}</span>
+          </label>`
+        : "";
+      return `<li class="hit${checked ? " checked" : ""}">
+        ${review}
         <div class="hit-main">
           <a href="${href}" target="_blank" rel="noreferrer">${title}</a>
           <span class="meta">${url}${item.confidence ? ` · ${item.confidence}%` : ""}</span>
@@ -281,7 +312,7 @@ function renderJob(job, page) {
               <h2><span class="dot"></span>${escapeHtml(groupMeta?.label || filter)}</h2>
               <button type="button" class="copy" data-copy="${escapeHtml(filter)}">Copy URLs</button>
             </header>
-            <p class="meta">Showing ${items.length} of ${shown}, highest confidence first. Tap the group again to show all counts only.</p>
+            <p class="meta">Showing ${items.length} of ${shown}, highest confidence first. Screenshot a site to mark it Checked. Others stay Not checked.</p>
             <ol>${rows || "<li class='meta'>No URLs in this group yet.</li>"}</ol>
             ${more}
           </article>`
@@ -291,6 +322,23 @@ function renderJob(job, page) {
 
   resultEl.querySelectorAll("[data-shot]").forEach((button) => {
     button.addEventListener("click", () => openScreenshot(job.id, button.dataset.shot, button));
+  });
+
+  resultEl.querySelectorAll("[data-check]").forEach((box) => {
+    box.addEventListener("change", async () => {
+      const url = box.dataset.check;
+      const checked = box.checked;
+      setRowChecked(url, checked);
+      try {
+        await fetch(`/api/jobs/${job.id}/check`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, checked }),
+        });
+      } catch {
+        // keep the local check even if the save fails
+      }
+    });
   });
 
   resultEl.querySelector("[data-copy]")?.addEventListener("click", async (event) => {

@@ -331,9 +331,35 @@ button:disabled {
 
 .hit {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: auto 1fr auto;
   gap: 8px 12px;
   align-items: start;
+}
+
+.hit.checked {
+  background: rgba(46, 201, 160, 0.08);
+}
+
+.review {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.review input {
+  width: auto;
+  margin: 0;
+  accent-color: #2ec9a0;
+}
+
+.hit.checked .review {
+  color: #2ec9a0;
 }
 
 .hit-main {

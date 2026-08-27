@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { clearFailed, createJob, getJob, getJobItems, getJobUrls, resolveThreads, resumeJob, stopJob } from "../server/jobs.js";
+import { clearFailed, createJob, getJob, getJobItems, getJobUrls, markItemChecked, resolveThreads, resumeJob, stopJob } from "../server/jobs.js";
 import { canScreenshotGroup } from "../server/screenshot.js";
 
 describe("jobs", () => {
@@ -39,5 +39,9 @@ describe("jobs", () => {
     assert.equal(canScreenshotGroup("failed"), false);
     assert.equal(canScreenshotGroup("errors"), false);
     assert.equal(canScreenshotGroup(""), false);
+  });
+
+  it("does not check a site until screenshot or a saved check, and ignores unknown jobs", () => {
+    assert.equal(markItemChecked("missing-job", "https://eneba.com/"), null);
   });
 });

@@ -78,6 +78,7 @@ function publicJob(job, { includeItems = false } = {}) {
     counts: job.counts,
     groups,
     errorCount: job.errors.length,
+    checkedCount: job.checkedUrls?.size || 0,
   };
 }
 
@@ -111,8 +112,22 @@ async function persistItem(job, item) {
   await appendFile(path.join(jobDir(job.id), "items.jsonl"), `${JSON.stringify(item)}\n`);
 }
 
+async function persistChecked(job) {
+  await mkdir(jobDir(job.id), { recursive: true });
+  await writeFile(
+    path.join(jobDir(job.id), "checked.json"),
+    JSON.stringify([...(job.checkedUrls || [])]),
+  );
+}
+
 async function persistError(job, error) {
   await appendFile(path.join(jobDir(job.id), "errors.jsonl"), `${JSON.stringify(error)}\n`);
+}
+
+function itemIsChecked(job, item) {
+  const checked = job.checkedUrls;
+  if (!checked?.size) return false;
+  return checked.has(item.requestedUrl) || checked.has(item.finalUrl);
 }
 
 async function readJsonl(file) {
@@ -149,11 +164,18 @@ export async function loadJobsFromDisk() {
       }
       const items = await readJsonl(path.join(jobDir(id), "items.jsonl"));
       const errors = await readJsonl(path.join(jobDir(id), "errors.jsonl"));
+      let checkedList = [];
+      try {
+        checkedList = JSON.parse(await readFile(path.join(jobDir(id), "checked.json"), "utf8"));
+      } catch {
+        checkedList = [];
+      }
       const job = {
         ...meta,
         urls,
         items,
         errors,
+        checkedUrls: new Set(Array.isArray(checkedList) ? checkedList : []),
         counts: meta.counts || emptyCounts(),
         cursor: meta.cursor || items.length + errors.length,
         stopRequested: Boolean(meta.stopRequested) && meta.status !== "running",
@@ -193,6 +215,19 @@ export function findJobItemByUrl(id, url) {
   return { job, item };
 }
 
+export function markItemChecked(id, url, checked = true) {
+  const { job, item } = findJobItemByUrl(id, url);
+  if (!job || !item) return null;
+  job.checkedUrls = job.checkedUrls || new Set();
+  const keys = [item.requestedUrl, item.finalUrl].filter(Boolean);
+  for (const key of keys) {
+    if (checked) job.checkedUrls.add(key);
+    else job.checkedUrls.delete(key);
+  }
+  persistChecked(job).catch(() => {});
+  return { ...item, checked: Boolean(checked) };
+}
+
 function isFailedGroup(groupId) {
   return groupId === "failed" || groupId === "errors";
 }
@@ -209,6 +244,7 @@ export function getJobItems(id, groupId, offset = 0, limit = 200) {
       confidence: 0,
       groupId: "failed",
       error: item.error,
+      checked: false,
     }));
     return {
       id: job.id,
@@ -227,7 +263,10 @@ export function getJobItems(id, groupId, offset = 0, limit = 200) {
     groupId: groupId || null,
     total: items.length,
     offset,
-    items: items.slice(offset, offset + limit),
+    items: items.slice(offset, offset + limit).map((item) => ({
+      ...item,
+      checked: itemIsChecked(job, item),
+    })),
     errors: errors.slice(offset, offset + limit),
     errorTotal: errors.length,
   };
@@ -433,6 +472,7 @@ export async function createJob({ text, urls, threads = 8 }) {
     stopRequested: false,
     abortControllers: new Set(),
     running: false,
+    checkedUrls: new Set(),
   };
   jobs.set(id, job);
   await persistUrls(job);
