@@ -215,6 +215,73 @@ async function readJson(response) {
   }
 }
 
+async function copyText(text) {
+  const value = String(text || "");
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      return;
+    } catch {
+      // HTTP pages and some browsers block clipboard after a fetch.
+    }
+  }
+  const area = document.createElement("textarea");
+  area.value = value;
+  area.setAttribute("readonly", "");
+  area.style.position = "fixed";
+  area.style.top = "0";
+  area.style.left = "-9999px";
+  document.body.appendChild(area);
+  area.focus();
+  area.select();
+  area.setSelectionRange(0, area.value.length);
+  const ok = document.execCommand("copy");
+  area.remove();
+  if (!ok) throw new Error("Copy failed");
+}
+
+async function copyJobUrls(jobId, group, button) {
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = "Copying…";
+  try {
+    const query = group ? `?group=${encodeURIComponent(group)}` : "";
+    const response = await fetch(`/api/jobs/${jobId}/urls${query}`);
+    const text = await response.text();
+    if (!response.ok) {
+      let message = "Could not load URLs";
+      try {
+        message = JSON.parse(text).error || message;
+      } catch {
+        // keep default
+      }
+      throw new Error(message);
+    }
+    const lines = text.split(/\r?\n/).filter(Boolean);
+    if (!lines.length) {
+      button.textContent = "No URLs";
+      setTimeout(() => {
+        button.textContent = original;
+        button.disabled = false;
+      }, 1400);
+      return;
+    }
+    await copyText(lines.join("\n"));
+    button.textContent = `Copied ${lines.length}`;
+    setTimeout(() => {
+      button.textContent = original;
+      button.disabled = false;
+    }, 1400);
+  } catch (error) {
+    button.textContent = error.message === "Copy failed" ? "Copy failed" : "Copy failed";
+    showStatus(error.message || "Could not copy URLs", true);
+    setTimeout(() => {
+      button.textContent = original;
+      button.disabled = false;
+    }, 1800);
+  }
+}
+
 function renderJob(job, page) {
   currentJob = job;
   setCounts(job.counts, job.failed);
@@ -284,7 +351,10 @@ function renderJob(job, page) {
 
   resultEl.classList.remove("hidden");
   resultEl.innerHTML = `
-    <p class="meta">${job.ok} grouped · ${job.failed} failed · ${job.processed} / ${job.queued} scanned</p>
+    <div class="result-bar">
+      <p class="meta">${job.ok} grouped · ${job.failed} failed · ${job.processed} / ${job.queued} scanned</p>
+      <button type="button" class="copy" id="copy-all">Copy all URLs</button>
+    </div>
     ${
       failedFilter
         ? `<article class="bucket error-bucket" data-group="failed">
@@ -310,7 +380,7 @@ function renderJob(job, page) {
           ? `<article class="bucket" data-group="${escapeHtml(filter)}">
             <header>
               <h2><span class="dot"></span>${escapeHtml(groupMeta?.label || filter)}</h2>
-              <button type="button" class="copy" data-copy="${escapeHtml(filter)}">Copy URLs</button>
+              <button type="button" class="copy" data-copy="${escapeHtml(filter)}">Copy group URLs</button>
             </header>
             <p class="meta">Showing ${items.length} of ${shown}, highest confidence first. Screenshot a site to mark it Checked. Others stay Not checked.</p>
             <ol>${rows || "<li class='meta'>No URLs in this group yet.</li>"}</ol>
@@ -341,19 +411,12 @@ function renderJob(job, page) {
     });
   });
 
-  resultEl.querySelector("[data-copy]")?.addEventListener("click", async (event) => {
-    const button = event.currentTarget;
-    try {
-      const response = await fetch(`/api/jobs/${job.id}/urls?group=${encodeURIComponent(filter)}`);
-      const text = await response.text();
-      await navigator.clipboard.writeText(text);
-      button.textContent = "Copied";
-      setTimeout(() => {
-        button.textContent = "Copy URLs";
-      }, 1200);
-    } catch {
-      button.textContent = "Copy failed";
-    }
+  resultEl.querySelector("#copy-all")?.addEventListener("click", (event) => {
+    copyJobUrls(job.id, null, event.currentTarget);
+  });
+
+  resultEl.querySelector("[data-copy]")?.addEventListener("click", (event) => {
+    copyJobUrls(job.id, event.currentTarget.dataset.copy || filter, event.currentTarget);
   });
 
   resultEl.querySelector("#more")?.addEventListener("click", () => {

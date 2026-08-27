@@ -429,6 +429,18 @@ button:disabled {
   font-weight: 600;
 }
 
+.result-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.result-bar .meta {
+  margin: 0;
+}
+
 .copy {
   padding: 6px 10px;
   background: #0f141b;
